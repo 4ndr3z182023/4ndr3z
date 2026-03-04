@@ -1,0 +1,200 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Rifa  | Cloud</title>
+    <script src="https://www.gstatic.com/firebasejs/9.17.1/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/9.17.1/firebase-database-compat.js"></script>
+    
+    <style>
+        :root { 
+            --primario: #2563eb; 
+            --exito: #16a34a; 
+            --peligro: #dc2626; 
+            --fondo: #f1f5f9;
+            --texto: #1e293b;
+        }
+        
+        body { font-family: 'Segoe UI', sans-serif; background: var(--fondo); margin: 0; padding: 20px; color: var(--texto); }
+        .container { max-width: 850px; margin: 0 auto; background: white; padding: 25px; border-radius: 20px; box-shadow: 0 10px 25px rgba(0,0,0,0.05); }
+        
+        header { text-align: center; margin-bottom: 25px; border-bottom: 2px solid #f1f5f9; padding-bottom: 15px; }
+        h2 { color: var(--primario); margin: 0; }
+
+        /* Stats */
+        .stats { display: flex; justify-content: space-around; gap: 10px; margin-bottom: 20px; }
+        .stat-box { background: var(--fondo); padding: 10px; border-radius: 12px; flex: 1; text-align: center; font-weight: bold; font-size: 14px; }
+
+        /* Formulario */
+        .grid-form { display: grid; grid-template-columns: 80px 1fr 1fr 130px; gap: 10px; margin-bottom: 15px; }
+        input, select { padding: 12px; border: 1px solid #cbd5e1; border-radius: 10px; font-size: 14px; outline: none; }
+        input:focus { border-color: var(--primario); }
+
+        .btn { padding: 12px; border: none; border-radius: 10px; cursor: pointer; color: white; font-weight: bold; transition: 0.3s; display: flex; align-items: center; justify-content: center; }
+        .btn-save { background: var(--primario); width: 100%; margin-bottom: 20px; }
+        
+        /* Tabla */
+        .tabla-scroll { overflow-x: auto; border-radius: 12px; border: 1px solid #eee; }
+        table { width: 100%; border-collapse: collapse; background: white; min-width: 500px; }
+        th { background: #f8fafc; color: #64748b; padding: 12px; text-align: left; font-size: 12px; }
+        td { padding: 12px; border-bottom: 1px solid #f1f5f9; font-size: 14px; }
+
+        .badge { padding: 4px 8px; border-radius: 6px; font-size: 11px; font-weight: bold; }
+        .pago-si { background: #dcfce7; color: #166534; }
+        .pago-no { background: #fee2e2; color: #991b1b; }
+
+        .ganador-section { background: #1e293b; color: white; padding: 25px; border-radius: 20px; margin-top: 25px; text-align: center; }
+        .win-input { width: 80px; font-size: 24px; text-align: center; border-radius: 8px; margin-bottom: 10px; color: black; }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <header>
+        <h2>📱 Rifa Thiago Cloud</h2>
+        <p style="margin:5px 0; color:#64748b;">Sincronización en Tiempo Real</p>
+    </header>
+
+    <div class="stats">
+        <div class="stat-box">🎟️ Vendidas: <span id="countVendidas">0</span></div>
+        <div class="stat-box" style="color:var(--exito)">💰 Pagadas: <span id="countPagadas">0</span></div>
+        <div class="stat-box" style="color:var(--peligro)">⌛ Pendientes: <span id="countPendientes">0</span></div>
+    </div>
+
+    <div class="grid-form">
+        <input type="number" id="fNum" placeholder="N°" min="0" max="99">
+        <input type="text" id="fNombre" placeholder="Nombre">
+        <input type="text" id="fTel" placeholder="WhatsApp">
+        <select id="fPago">
+            <option value="NO">❌ Pendiente</option>
+            <option value="SI">✅ Pagado</option>
+        </select>
+    </div>
+    <button class="btn btn-save" onclick="guardarEnNube()">💾 Guardar Registro</button>
+
+    <div class="tabla-scroll">
+        <table>
+            <thead>
+                <tr>
+                    <th>N°</th>
+                    <th>Comprador</th>
+                    <th>Teléfono</th>
+                    <th>Pago</th>
+                    <th>Acciones</th>
+                </tr>
+            </thead>
+            <tbody id="listaBoletas"></tbody>
+        </table>
+    </div>
+</div>
+
+<div class="container ganador-section">
+    <h3>🏆 Verificar Resultado</h3>
+    <input type="number" id="winNum" class="win-input" placeholder="00">
+    <br>
+    <button class="btn" style="background:var(--exito); padding: 12px 40px; margin: 0 auto;" onclick="buscarGanador()">Consultar Ganador</button>
+    <div id="resultadoWin" style="margin-top:20px; font-size: 18px; font-weight: bold;"></div>
+</div>
+
+<script>
+    // --- CONFIGURACIÓN CON TUS CREDENCIALES ---
+    const firebaseConfig = {
+        apiKey: "AIzaSyASX3d27Vzpk2e0O6AhMOCEkkBEXIbMpHk",
+        authDomain: "rifa-b97f5.firebaseapp.com",
+        databaseURL: "https://rifa-b97f5-default-rtdb.firebaseio.com",
+        projectId: "rifa-b97f5",
+        storageBucket: "rifa-b97f5.firebasestorage.app",
+        messagingSenderId: "478810367329",
+        appId: "1:478810367329:web:8e4389a365659478525120"
+    };
+
+    // Inicializar Firebase
+    firebase.initializeApp(firebaseConfig);
+    const db = firebase.database();
+    let cacheRifa = {};
+
+    // --- FUNCIONES ---
+    function guardarEnNube() {
+        const rawNum = document.getElementById('fNum').value;
+        const nombre = document.getElementById('fNombre').value.trim();
+        const tel = document.getElementById('fTel').value.trim();
+        const pago = document.getElementById('fPago').value;
+
+        if (rawNum === "" || nombre === "") return alert("Falta Número o Nombre");
+        
+        const num = rawNum.toString().padStart(2, '0');
+
+        db.ref('boletas/' + num).set({ nombre, tel, pago })
+            .then(() => {
+                document.getElementById('fNum').value = "";
+                document.getElementById('fNombre').value = "";
+                document.getElementById('fTel').value = "";
+                document.getElementById('fPago').value = "NO";
+            })
+            .catch(err => alert("Error: Verifica las REGLAS de tu base de datos. " + err));
+    }
+
+    function borrar(num) {
+        if(confirm(`¿Borrar el número ${num}?`)) db.ref('boletas/' + num).remove();
+    }
+
+    function editar(num) {
+        const d = cacheRifa[num];
+        document.getElementById('fNum').value = num;
+        document.getElementById('fNombre').value = d.nombre;
+        document.getElementById('fTel').value = d.tel;
+        document.getElementById('fPago').value = d.pago;
+        window.scrollTo({top: 0, behavior: 'smooth'});
+    }
+
+    // ESCUCHA EN TIEMPO REAL
+    db.ref('boletas').on('value', (snapshot) => {
+        const data = snapshot.val() || {};
+        cacheRifa = data;
+        const tabla = document.getElementById('listaBoletas');
+        tabla.innerHTML = "";
+
+        let v = 0, p = 0;
+        const keys = Object.keys(data).sort();
+
+        keys.forEach(num => {
+            const d = data[num];
+            v++; if(d.pago === 'SI') p++;
+
+            tabla.innerHTML += `
+                <tr>
+                    <td><b style="color:var(--primario)">${num}</b></td>
+                    <td>${d.nombre}</td>
+                    <td>${d.tel}</td>
+                    <td><span class="badge ${d.pago === 'SI' ? 'pago-si' : 'pago-no'}">${d.pago === 'SI' ? 'PAGADO' : 'PENDIENTE'}</span></td>
+                    <td>
+                        <button class="btn" style="background:#f59e0b; padding:5px 8px; display:inline-block;" onclick="editar('${num}')">✏️</button>
+                        <button class="btn" style="background:var(--peligro); padding:5px 8px; display:inline-block;" onclick="borrar('${num}')">🗑️</button>
+                    </td>
+                </tr>`;
+        });
+
+        document.getElementById('countVendidas').innerText = v;
+        document.getElementById('countPagadas').innerText = p;
+        document.getElementById('countPendientes').innerText = v - p;
+    });
+
+    function buscarGanador() {
+        const winVal = document.getElementById('winNum').value;
+        if(winVal === "") return;
+        const num = winVal.toString().padStart(2, '0');
+        const resDiv = document.getElementById('resultadoWin');
+        const d = cacheRifa[num];
+
+        if(d) {
+            resDiv.innerHTML = `🎉 GANADOR: ${d.nombre}<br>Estado: ${d.pago === 'SI' ? 'PAGADO ✅' : 'SIN PAGAR ⚠️'}`;
+            resDiv.style.color = "#16a34a";
+        } else {
+            resDiv.innerHTML = "❌ Número no vendido";
+            resDiv.style.color = "#dc2626";
+        }
+    }
+</script>
+</body>
+</html>
